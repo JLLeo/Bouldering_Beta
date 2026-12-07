@@ -327,7 +327,7 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); box-sha
 .facts { display: flex; flex-wrap: wrap; gap: 10px; }
 .fact { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 8px 14px; min-width: 96px; }
 .fact .k { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--faint); font-weight: 600; }
-.fact .v { font-family: var(--display); font-weight: 600; font-size: 17px; }
+.fact .v { font-family: var(--display); font-weight: 600; font-size: 17px; max-width: 320px; }
 .fact.unverified .v { color: var(--faint); }
 .route-grid { display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 22px; margin-top: 22px; align-items: start; }
 .route-main { display: flex; flex-direction: column; gap: 14px; }
@@ -364,7 +364,7 @@ ul.plain { margin: 0; padding-left: 18px; display: grid; gap: 7px; }
 .map-foot { padding: 8px 4px 0; display: flex; justify-content: space-between; gap: 8px; }
 .leaflet-container { font: 12px var(--font); }
 .pin { width: 18px; height: 18px; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); background: var(--accent); border: 2px solid #fff; box-shadow: 0 2px 8px rgba(0,0,0,.5); }
-.sources { margin: 0; padding-left: 0; list-style: none; display: grid; gap: 7px; font-size: 13px; max-height: 360px; overflow: auto; }
+.sources { margin: 0; padding-left: 0; list-style: none; display: grid; gap: 7px; font-size: 13px; max-height: 560px; overflow: auto; }
 .sources li { display: grid; grid-template-columns: 34px 1fr; gap: 6px; }
 .sources li .sid { font-weight: 700; color: var(--accent-2); font-size: 12px; padding-top: 1px; }
 .sources li .sdom { color: var(--faint); font-size: 11.5px; display: block; }
@@ -397,7 +397,7 @@ ul.plain { margin: 0; padding-left: 18px; display: grid; gap: 7px; }
 .totals .k { font-size: 10.5px; text-transform: uppercase; letter-spacing: .08em; color: var(--faint); font-weight: 600; }
 .totals .v { font-family: var(--display); font-weight: 600; font-size: 16px; }
 .timeline { list-style: none; margin: 0; padding: 14px 20px 30px; overflow: auto; display: grid; gap: 8px; align-content: start; flex: 1; }
-.timeline li { display: grid; grid-template-columns: 44px 1fr; gap: 8px; font-size: 13px; }
+.timeline > li { display: grid; grid-template-columns: 44px 1fr; gap: 8px; font-size: 13px; }
 .timeline .t { color: var(--faint); font-variant-numeric: tabular-nums; font-size: 12px; padding-top: 2px; }
 .timeline .ev { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; }
 .timeline .ev.is-stage { background: transparent; border-style: dashed; color: var(--muted); }

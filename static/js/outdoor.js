@@ -31,9 +31,9 @@ function cited(c, tag = "p") {
   return `<${tag} class="cited ${ok ? "" : "unverified-text"}">${esc(c.text)}${ok ? chips(c.sources) : '<span class="unverified-tag">unverified</span>'}</${tag}>`;
 }
 
-/** Inline [S3] tags in an answer -> clickable chips. */
+/** Inline [S3] (or [S3, S5]) tags in an answer -> clickable chips. */
 function linkTags(text) {
-  return esc(text).replace(/\[S(\d+)\]/g, (_, id) => chips([Number(id)]));
+  return esc(text).replace(/\[(S\d+(?:\s*,\s*S?\d+)*)\]/g, (_, ids) => chips(ids.match(/\d+/g).map(Number)));
 }
 
 // ---------- rendering ----------
@@ -68,13 +68,14 @@ function renderCard() {
     fact("Grade", c.grade),
     fact("Length", c.length),
     c.pitch_count ? `<div class="fact"><div class="k">Pitches</div><div class="v">${c.pitch_count}</div></div>` : "",
-    fact("Season", c.season),
   ].join("");
 
   $("#r-conflicts").innerHTML = c.conflicts.length
     ? `<div class="callouts">${c.conflicts.map((x) => `<div class="callout warn conflict"><b>Sources disagree on ${esc(x.field)}.</b> OpenBeta: ${esc(x.openbeta)} · Web: ${esc(x.web)}. ${esc(x.note)}</div>`).join("")}</div>`
     : "";
-  $("#r-overview").innerHTML = cited(c.overview) + (c.first_ascent?.text ? cited({ ...c.first_ascent, text: `First ascent: ${c.first_ascent.text}` }) : "");
+  $("#r-overview").innerHTML = cited(c.overview)
+    + (c.first_ascent?.text ? cited({ ...c.first_ascent, text: `First ascent: ${c.first_ascent.text.replace(/^FA:\s*/i, "")}` }) : "")
+    + (c.season?.text ? cited({ ...c.season, text: `Best season: ${c.season.text}` }) : "");
   $("#r-getting").innerHTML = c.getting_there.map((g) => cited(g, "li")).join("") || '<li class="unverified-text">No approach information found.</li>';
 
   const isPitches = c.pitches.length > 0;

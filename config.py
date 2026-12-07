@@ -12,11 +12,16 @@ from dotenv import load_dotenv
 
 load_dotenv(Path(__file__).parent / ".env")
 
+import litellm  # noqa: E402
 from agents import ModelSettings, set_tracing_disabled  # noqa: E402
 from agents.extensions.models.litellm_model import LitellmModel  # noqa: E402
 
 # Traces upload to OpenAI by default, which needs an OpenAI key. We're on Gemini; hooks.py records our own.
 set_tracing_disabled(True)
+
+# LiteLLM's default aiohttp transport kept a dead pooled connection on Windows; every retry reused it and
+# the call failed ("WinError 1236"). The httpx transport opens a fresh connection on retry.
+litellm.disable_aiohttp_transport = True
 
 MODEL_NAME = os.environ.get("MODEL", "gemini-3.5-flash")
 DETECT_MODEL_NAME = os.environ.get("DETECT_MODEL", MODEL_NAME)
@@ -42,12 +47,18 @@ def model(name: str = MODEL_NAME) -> LitellmModel:
     return LitellmModel(model=f"vertex_ai/{name}", api_key="unused")
 
 
-def settings(**overrides) -> ModelSettings:
+def settings(timeout: float = 75, **overrides) -> ModelSettings:
+    """Model settings for Vertex AI.
+
+    Now and then a Gemini call stalls: the same request that usually takes 3 s sits until the timeout, and
+    the retry then returns at once. So each agent gets a timeout a little above its slowest normal call,
+    and LiteLLM retries twice.
+    """
     return ModelSettings(
         extra_args={
             "vertex_project": project_id(),
             "vertex_location": VERTEX_LOCATION,
-            "timeout": 75,  # a stalled model call would hang the page; normal calls take under 45 s
+            "timeout": timeout,
             "num_retries": 2,
         },
         **overrides,

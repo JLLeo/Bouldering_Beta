@@ -65,8 +65,8 @@ Say what you could not find. Be concise: short paragraphs or bullet points, no i
 
 FOLLOW_UP_PROMPT = """You are a climbing guide answering a follow-up question about a route card you prepared.
 Answer from the card when it covers the question. If it doesn't, call research with a specific question
-that names the climb. Cite sources inline as [S#] using only ids from the card's source list or research
-results, and list the ids you used in sources. Never guess safety-critical facts. Answer in the language
+that names the climb. Cite sources inline, one tag per source like [S3][S5], using only ids from the card's
+source list or research results, and list the ids you used in sources. Never guess safety-critical facts. Answer in the language
 of the question. Keep it short."""
 
 
@@ -155,7 +155,7 @@ FAST = Reasoning(effort="low")
 
 
 def researcher_tool(hooks: TraceHooks):
-    researcher = RESEARCHER.clone(model=config.model(), model_settings=config.settings(reasoning=FAST))
+    researcher = RESEARCHER.clone(model=config.model(), model_settings=config.settings(timeout=30, reasoning=FAST))
     return researcher.as_tool(
         tool_name="research",
         tool_description="Ask the Researcher one specific question about the climb. It searches the web and "
@@ -183,10 +183,18 @@ def follow_up_agent(hooks: TraceHooks) -> Agent[OutdoorRun]:
         name="Guide (follow-up)",
         instructions=FOLLOW_UP_PROMPT,
         model=config.model(),
-        model_settings=config.settings(reasoning=FAST),
+        model_settings=config.settings(timeout=40, reasoning=FAST),
         tools=[researcher_tool(hooks)],
         output_type=FollowUp,
     )
+
+
+CITATION = re.compile(r"(\s*)\[(S\d+(?:\s*,\s*S?\d+)*)\]")  # [S3], also [S3, S5]
+
+
+def _known_tags(match: re.Match, known: set[int]) -> str:
+    kept = [i for i in map(int, re.findall(r"\d+", match.group(2))) if i in known]
+    return match.group(1) + "".join(f"[S{i}]" for i in kept) if kept else ""
 
 
 def keep_known_sources(value, known: set[int]):
@@ -197,7 +205,7 @@ def keep_known_sources(value, known: set[int]):
     if isinstance(value, list):
         return [keep_known_sources(v, known) for v in value]
     if isinstance(value, str):
-        return re.sub(r"\s*\[S(\d+)\]", lambda m: m.group(0) if int(m.group(1)) in known else "", value)
+        return CITATION.sub(lambda m: _known_tags(m, known), value)
     return value
 
 

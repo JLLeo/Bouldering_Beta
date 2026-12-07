@@ -304,6 +304,7 @@ async function requestBeta(feedback = "") {
     $("#feedback").value = "";
     go("beta");
     renderBetaPanel();
+    window.scrollTo({ top: 0, behavior: "smooth" });
   } catch (err) {
     if (state.step === "beta") renderStatus([err.message], "bad");
     else renderWarnings([err.message]);

@@ -26,9 +26,9 @@ def test_keep_known_sources_drops_invented_ids():
     card = {
         "grade": {"text": "5.9", "sources": [1, 7]},
         "pitches": [{"number": 1, "sources": [9]}],
-        "note": "Park here [S2] and there [S8].",
+        "note": "Park here [S2] and there [S8]. Walk [S1, S9].",
     }
     clean = keep_known_sources(card, {1, 2})
     assert clean["grade"]["sources"] == [1]
     assert clean["pitches"][0]["sources"] == []
-    assert clean["note"] == "Park here [S2] and there."
+    assert clean["note"] == "Park here [S2] and there. Walk [S1]."

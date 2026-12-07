@@ -14,6 +14,7 @@ import json
 from typing import Any
 
 from agents import Agent, Runner
+from openai.types.shared import Reasoning
 
 import config
 from critic_checks import check_beta, sanitize
@@ -22,6 +23,9 @@ from schemas import Beta, Climber, CriticVerdict, Hold, HoldSpotting
 from tracing import Trace, TraceHooks
 
 MAX_DRAFTS = 3  # one draft plus up to two revisions
+# At full thinking, one rewrite for "I can't reach from 5 to 8" thought for 16k tokens and 131 s.
+# Medium keeps a draft to about 20 s.
+THINKING = Reasoning(effort="medium")
 
 SPOTTER_PROMPT = """You find the holds of one indoor bouldering route in a photo of a climbing gym wall.
 
@@ -90,7 +94,7 @@ def spotter(taped: bool, color: str) -> Agent:
         name="Hold Spotter",
         instructions=SPOTTER_PROMPT.format(route_rule=rule),
         model=config.model(config.DETECT_MODEL_NAME),
-        model_settings=config.settings(),
+        model_settings=config.settings(timeout=60),
         output_type=HoldSpotting,
     )
 
@@ -101,7 +105,7 @@ CRITIC = Agent(name="Critic", instructions=CRITIC_PROMPT, output_type=CriticVerd
 
 def _with_model(agent: Agent) -> Agent:
     # Settings read the project at call time, so tests can import this module without Google credentials.
-    return agent.clone(model=config.model(), model_settings=config.settings())
+    return agent.clone(model=config.model(), model_settings=config.settings(reasoning=THINKING))
 
 
 async def spot_holds(jpeg: bytes, color: str, taped: bool, trace: Trace) -> dict:
