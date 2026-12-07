@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bouldering Beta</title>
+  <meta name="description" content="Indoor beta from a photo. Outdoor routes from a name.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M6 22c0-8 5-15 12-15 5 0 8 3 8 7 0 6-6 11-13 11-4 0-7-1-7-3z' fill='%23ff7a1a'/%3E%3Ccircle cx='17' cy='15' r='3' fill='%23111316'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/" aria-label="Bouldering Beta home">
+      <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M6 22c0-8 5-15 12-15 5 0 8 3 8 7 0 6-6 11-13 11-4 0-7-1-7-3z" fill="currentColor"/>
+        <circle cx="17" cy="15" r="3" fill="var(--bg)"/>
+      </svg>
+      <span class="brand-text">
+        <span class="brand-name">Bouldering Beta</span>
+        <span class="brand-tag">Indoor beta from a photo. Outdoor routes from a name.</span>
+      </span>
+    </a>
+    <nav class="tabs" role="tablist">
+      <button class="tab active" role="tab" data-tab="indoor" aria-selected="true">Indoor</button>
+      <button class="tab" role="tab" data-tab="outdoor" aria-selected="false">Outdoor</button>
+    </nav>
+    <button id="trace-open" class="ghost trace-open" type="button">
+      <span>How this was made</span>
+      <span id="trace-badge" class="pill" hidden></span>
+    </button>
+  </header>
+
+  <main>
+    <!-- ================= INDOOR ================= -->
+    <section id="indoor" class="tab-panel" role="tabpanel">
+      <ol class="flow" aria-label="Steps">
+        <li data-flow="photo" class="current"><span>1</span>Photo</li>
+        <li data-flow="holds"><span>2</span>Check holds</li>
+        <li data-flow="beta"><span>3</span>Beta</li>
+      </ol>
+
+      <div class="indoor-grid">
+        <div class="stage-col">
+          <label id="dropzone" class="dropzone" for="file-input">
+            <input id="file-input" type="file" accept="image/*" hidden>
+            <svg viewBox="0 0 48 48" class="dz-icon" aria-hidden="true"><path d="M8 36l10-12 7 8 5-6 10 10H8z" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round"/><circle cx="33" cy="15" r="4" fill="none" stroke="currentColor" stroke-width="2.5"/></svg>
+            <strong>Drop a photo of the wall</strong>
+            <span>or click to choose one. Shoot straight on, with the whole route in frame.</span>
+          </label>
+
+          <div id="stage" class="stage" hidden>
+            <img id="stage-img" alt="The climbing wall">
+            <svg id="overlay" class="overlay" aria-label="Holds"></svg>
+            <div id="stage-hint" class="stage-hint" hidden></div>
+          </div>
+
+          <div class="samples" id="samples">
+            <div class="samples-head">
+              <h3>Try a sample</h3>
+              <span class="muted small">Openly licensed photos from Wikimedia Commons</span>
+            </div>
+            <div class="sample-row" id="sample-row"></div>
+          </div>
+        </div>
+
+        <aside class="side-col">
+          <!-- Step 1: photo + route -->
+          <div class="panel" data-panel="photo">
+            <h2>Which route?</h2>
+            <p class="muted">Pick the color of the route's holds. If your gym marks routes with tape instead, turn on <em>Taped route</em>.</p>
+            <div class="field">
+              <span class="label">Route color</span>
+              <div class="swatches" id="swatches" role="radiogroup" aria-label="Route color"></div>
+            </div>
+            <label class="toggle">
+              <input type="checkbox" id="taped">
+              <span class="toggle-ui" aria-hidden="true"></span>
+              <span>Taped route <span class="muted small">(holds of mixed colors, marked by tape)</span></span>
+            </label>
+            <div class="field-row">
+              <label class="field">
+                <span class="label">Your height</span>
+                <span class="input-unit"><input id="height" type="number" min="100" max="230" value="170" inputmode="numeric"><span>cm</span></span>
+              </label>
+              <label class="field">
+                <span class="label">Grade <span class="muted">(optional)</span></span>
+                <select id="grade">
+                  <option value="">Not sure</option>
+                </select>
+              </label>
+            </div>
+            <label class="field">
+              <span class="label">Notes for the coach <span class="muted">(optional)</span></span>
+              <textarea id="notes" rows="2" maxlength="500" placeholder="e.g. My crimps are weak, I like dynamic moves"></textarea>
+            </label>
+            <button id="find-holds" class="primary block" disabled>Find the holds</button>
+            <p id="photo-error" class="error" hidden></p>
+          </div>
+
+          <!-- Step 2: review holds (human in the loop) -->
+          <div class="panel" data-panel="holds" hidden>
+            <div class="panel-head">
+              <h2>Check the holds</h2>
+              <span class="pill" id="hold-count"></span>
+            </div>
+            <p class="muted">The model found these holds. Fix anything it got wrong before it writes beta.</p>
+            <ul class="howto">
+              <li><kbd>Drag</kbd> a circle to move it</li>
+              <li><kbd>Click</kbd> empty wall to add a hold</li>
+              <li><kbd>Select</kbd> a hold to set its role, type, or delete it</li>
+            </ul>
+            <div id="warnings" class="callouts"></div>
+
+            <div id="hold-editor" class="hold-editor" hidden>
+              <div class="hold-editor-head">
+                <strong>Hold <span id="ed-id"></span></strong>
+                <button id="ed-delete" class="ghost danger small" type="button">Delete</button>
+              </div>
+              <div class="field">
+                <span class="label">Role</span>
+                <div class="segmented" id="ed-role">
+                  <button data-role="start" type="button">Start</button>
+                  <button data-role="hand" type="button">Hand</button>
+                  <button data-role="foot" type="button">Foot only</button>
+                  <button data-role="top" type="button">Top</button>
+                </div>
+              </div>
+              <div class="field">
+                <span class="label">Type</span>
+                <div class="chips" id="ed-type"></div>
+              </div>
+            </div>
+
+            <div class="legend">
+              <span><i class="dot start"></i>Start</span>
+              <span><i class="dot hand"></i>Hand</span>
+              <span><i class="dot foot"></i>Foot only</span>
+              <span><i class="dot top"></i>Top</span>
+            </div>
+
+            <button id="approve" class="primary block">Approve holds &amp; write beta</button>
+            <div class="row-actions">
+              <button id="back-photo" class="ghost small" type="button">← New photo</button>
+              <button id="export-gold" class="ghost small" type="button" title="Save these holds as a gold label for the eval script">Export labels</button>
+            </div>
+          </div>
+
+          <!-- Step 3: beta -->
+          <div class="panel" data-panel="beta" hidden>
+            <div id="beta-status" class="status"></div>
+            <div class="strategy">
+              <h2>The plan</h2>
+              <p id="beta-strategy"></p>
+              <div class="crux"><span class="tag accent">Crux&nbsp;·&nbsp;step&nbsp;<b id="crux-step"></b></span><p id="beta-crux"></p></div>
+            </div>
+
+            <div class="step-card" id="step-card">
+              <div class="step-top">
+                <span class="step-num">Step <b id="step-i">1</b><span class="muted"> / <span id="step-n">1</span></span></span>
+                <span class="tag" id="step-tech"></span>
+              </div>
+              <p class="step-instruction" id="step-instruction"></p>
+              <p class="step-tip" id="step-tip"></p>
+              <div class="limbs" id="step-limbs"></div>
+              <div class="step-nav">
+                <button id="step-prev" class="ghost icon" type="button" aria-label="Previous step">←</button>
+                <div class="dots" id="step-dots"></div>
+                <button id="step-play" class="ghost icon" type="button" aria-label="Play">▶</button>
+                <button id="step-next" class="primary icon" type="button" aria-label="Next step">→</button>
+              </div>
+            </div>
+
+            <form id="feedback-form" class="feedback">
+              <label class="label" for="feedback">Not working for you?</label>
+              <textarea id="feedback" rows="2" maxlength="500" placeholder="e.g. I'm 160 cm and can't reach from 5 to 8"></textarea>
+              <button class="secondary block" type="submit">Rewrite the beta</button>
+            </form>
+            <div class="row-actions">
+              <button id="back-holds" class="ghost small" type="button">← Edit holds</button>
+              <button id="back-photo-2" class="ghost small" type="button">New photo</button>
+            </div>
+          </div>
+
+          <!-- Progress, shared by every step -->
+          <div class="panel progress" id="indoor-progress" hidden></div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- ================= OUTDOOR ================= -->
+    <section id="outdoor" class="tab-panel" role="tabpanel" hidden>
+      <div class="hero">
+        <h1>Plan an outdoor climb</h1>
+        <p class="muted">Name a boulder, a sport or trad route, or a big wall. You get the approach, the route and its sources.</p>
+        <form id="route-form" class="search">
+          <input id="route-query" type="text" maxlength="300" placeholder="e.g. The Nose on El Capitan" autocomplete="off" required>
+          <button class="primary" type="submit">Plan it</button>
+        </form>
+        <div class="examples" id="examples"></div>
+      </div>
+
+      <div class="panel progress wide" id="outdoor-progress" hidden></div>
+      <p id="outdoor-error" class="error center" hidden></p>
+
+      <div id="route-result" hidden>
+        <div class="matched" id="matched"></div>
+        <header class="route-head">
+          <div>
+            <h1 id="r-name"></h1>
+            <p class="muted" id="r-location"></p>
+          </div>
+          <div class="facts" id="r-facts"></div>
+        </header>
+
+        <div class="route-grid">
+          <div class="route-main">
+            <div id="r-conflicts"></div>
+            <section class="card-sec"><h3>Overview</h3><div id="r-overview"></div></section>
+            <section class="card-sec"><h3>Getting there</h3><ol class="steps-list" id="r-getting"></ol></section>
+            <section class="card-sec" id="r-route-sec"><h3 id="r-route-title">The route</h3><div id="r-route"></div></section>
+            <section class="card-sec"><h3>Gear</h3><ul class="plain" id="r-gear"></ul></section>
+            <section class="card-sec"><h3>Descent</h3><div id="r-descent"></div></section>
+            <section class="card-sec"><h3>Hazards</h3><ul class="plain" id="r-hazards"></ul></section>
+            <p class="safety">Conditions change and sources can be wrong. Check a current guidebook, the land manager and local climbers before you go. Facts in grey had no source and are marked <span class="unverified-tag">unverified</span>.</p>
+
+            <section class="card-sec followup">
+              <h3>Ask a follow-up</h3>
+              <div id="thread" class="thread"></div>
+              <form id="ask-form" class="search small">
+                <input id="ask-input" type="text" maxlength="500" placeholder="e.g. How do I descend?" autocomplete="off" required>
+                <button class="secondary" type="submit">Ask</button>
+              </form>
+            </section>
+          </div>
+          <aside class="route-side">
+            <section class="card-sec map-sec" id="map-sec">
+              <div id="map" class="map"></div>
+              <div class="map-foot muted small" id="map-foot"></div>
+            </section>
+            <section class="card-sec" id="topo-sec" hidden>
+              <h3>Topo</h3>
+              <div id="topo" class="topo"></div>
+            </section>
+            <section class="card-sec">
+              <h3>Sources</h3>
+              <ol class="sources" id="r-sources"></ol>
+            </section>
+          </aside>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ================= TRACE DRAWER ================= -->
+  <aside id="trace" class="drawer" aria-hidden="true">
+    <div class="drawer-head">
+      <div>
+        <h2>How this was made</h2>
+        <p class="muted small" id="trace-sub">Every model call, tool call and critic verdict of the last run.</p>
+      </div>
+      <button id="trace-close" class="ghost icon" type="button" aria-label="Close">✕</button>
+    </div>
+    <div class="totals" id="trace-totals"></div>
+    <ol class="timeline" id="trace-list"></ol>
+  </aside>
+  <div id="scrim" class="scrim" hidden></div>
+
+  <footer class="site-foot">
+    <span>Bouldering Beta · built on Gemini, OpenBeta and Google Search</span>
+    <span id="credit" class="muted"></span>
+  </footer>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <script type="module" src="/static/js/main.js"></script>
+</body>
+</html>

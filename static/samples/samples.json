@@ -1,0 +1,35 @@
+[
+  {
+    "id": "bp-yellow",
+    "file": "/static/samples/bouldering-project-yellow.jpg",
+    "title": "Yellow on the blue wall",
+    "color": "yellow",
+    "level": "Easy to read",
+    "credit": "Photo by Joe Mabel",
+    "license": "CC BY-SA 4.0",
+    "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Bouldering_Project_(old_University_National_Bank)_06_-_ground_floor_climbing_walls.jpg"
+  },
+  {
+    "id": "bp-panel",
+    "file": "/static/samples/bouldering-project-panel.jpg",
+    "title": "Yellow on the side panel",
+    "color": "yellow",
+    "level": "Easy to read",
+    "credit": "Photo by Joe Mabel",
+    "license": "CC BY-SA 4.0",
+    "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Bouldering_Project_(old_University_National_Bank)_07_-_ground_floor_climbing_walls.jpg"
+  },
+  {
+    "id": "achensee-green",
+    "file": "/static/samples/achensee-green.jpg",
+    "title": "Green on a busy wall",
+    "color": "green",
+    "level": "Hard: many small holds",
+    "credit": "ArticCynda",
+    "license": "CC BY-SA 4.0",
+    "license_url": "https://creativecommons.org/licenses/by-sa/4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Bouldering_hall_Atoll_Achensee.jpg"
+  }
+]
