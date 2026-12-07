@@ -1,0 +1,21 @@
+# Virtual environment. uv recreates it from pyproject.toml + uv.lock.
+.venv/
+
+# Local settings. GOOGLE_CLOUD_PROJECT can live here for local runs; Cloud Run finds the project itself.
+.env
+
+# Python bytecode and tool caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+
+# Eval run outputs (gold labels in eval/gold/ are committed)
+eval/runs/
+
+# Editor settings
+.vscode/
+
+# OS files
+.DS_Store
+Thumbs.db
