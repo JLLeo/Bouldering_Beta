@@ -10,7 +10,9 @@
    MAX_DRAFTS drafts in all.
 """
 
+import asyncio
 import json
+import time
 from typing import Any
 
 from agents import Agent, Runner
@@ -23,9 +25,17 @@ from schemas import Beta, Climber, CriticVerdict, Hold, HoldSpotting
 from tracing import Trace, TraceHooks
 
 MAX_DRAFTS = 3  # one draft plus up to two revisions
+# Wall-clock limits in seconds. A draft plus a verdict usually takes 25-45 s, but a stalled call can wait
+# out its timeout and retries. Past the deadline the climber gets the best draft so far, marked as such.
+SPOT_DEADLINE = 120
+BETA_DEADLINE = 170
+ROUND_SECONDS = 60  # don't start a revision with less time left than a draft and a verdict need
 # At full thinking, one rewrite for "I can't reach from 5 to 8" thought for 16k tokens and 131 s.
-# Medium keeps a draft to about 20 s.
-THINKING = Reasoning(effort="medium")
+# Medium keeps a draft to 15-35 s. The Critic only judges a finished plan, so low thinking is enough: at
+# medium it took 20-40 s a verdict, which made three drafts outlast the deadline.
+SETTER_THINKING = Reasoning(effort="medium")
+CRITIC_THINKING = Reasoning(effort="low")
+CALL_TIMEOUT = 60  # a draft or verdict that takes longer has stalled; LiteLLM retries it
 
 SPOTTER_PROMPT = """You find the holds of one indoor bouldering route in a photo of a climbing gym wall.
 
@@ -103,14 +113,17 @@ SETTER = Agent(name="Setter", instructions=SETTER_PROMPT, output_type=Beta)
 CRITIC = Agent(name="Critic", instructions=CRITIC_PROMPT, output_type=CriticVerdict)
 
 
-def _with_model(agent: Agent) -> Agent:
+def _with_model(agent: Agent, thinking: Reasoning) -> Agent:
     # Settings read the project at call time, so tests can import this module without Google credentials.
-    return agent.clone(model=config.model(), model_settings=config.settings(reasoning=THINKING))
+    return agent.clone(model=config.model(), model_settings=config.settings(timeout=CALL_TIMEOUT, reasoning=thinking))
 
 
 async def spot_holds(jpeg: bytes, color: str, taped: bool, trace: Trace) -> dict:
     trace.stage(f"Spotting the {color} {'tape marks' if taped else 'holds'}…")
-    result = await Runner.run(spotter(taped, color), _message(f"Route color: {color}", jpeg), hooks=TraceHooks(trace))
+    result = await asyncio.wait_for(
+        Runner.run(spotter(taped, color), _message(f"Route color: {color}", jpeg), hooks=TraceHooks(trace)),
+        SPOT_DEADLINE,
+    )
     spotting = result.final_output_as(HoldSpotting)
     holds = number_holds(spotting.holds)
     warnings = []
@@ -168,16 +181,36 @@ def _draft_event(n: int, beta: Beta) -> dict:
 async def write_beta(jpeg: bytes, holds: list[Hold], climber: Climber, color: str, wall_angle: str,
                      trace: Trace, feedback: str = "", previous: Beta | None = None) -> dict:
     hooks = TraceHooks(trace)
-    setter, critic = _with_model(SETTER), _with_model(CRITIC)
+    setter, critic = _with_model(SETTER, SETTER_THINKING), _with_model(CRITIC, CRITIC_THINKING)
     numbered = render_numbered(jpeg, holds)
     context = _route_context(holds, climber, color, wall_angle)
+    deadline = time.monotonic() + BETA_DEADLINE
+
+    def left() -> float:
+        return deadline - time.monotonic()
+
     draft: Beta | None = None
     critique = ""
+    best: Beta | None = None  # the latest draft that passed the rule checks
+    best_issues: list[str] = []  # what the critic said about it
+    drafts = 0
     for n in range(1, MAX_DRAFTS + 1):
+        if draft is not None and left() < ROUND_SECONDS:
+            trace.add({"kind": "result", "agent": "Setter", "text": "stopped revising to keep the wait short"})
+            break
         trace.stage(f"Setter is writing draft {n}…" if n == 1 else f"Setter is revising (draft {n})…")
-        result = await Runner.run(setter, _setter_input(context, numbered, previous, feedback, draft, critique),
-                                  hooks=hooks)
+        try:
+            result = await asyncio.wait_for(
+                Runner.run(setter, _setter_input(context, numbered, previous, feedback, draft, critique), hooks=hooks),
+                left(),
+            )
+        except TimeoutError:
+            if draft is None:
+                raise
+            trace.add({"kind": "result", "agent": "Setter", "text": f"draft {n} ran out of time"})
+            break
         beta = draft = result.final_output_as(Beta)
+        drafts = n
         trace.add(_draft_event(n, beta))
 
         problems = check_beta(beta, holds)
@@ -186,20 +219,30 @@ async def write_beta(jpeg: bytes, holds: list[Hold], climber: Climber, color: st
             critique = "\n".join(f"- {p}" for p in problems)
             continue
 
+        best = beta
         trace.stage(f"Critic is checking draft {n} against the wall…")
-        result = await Runner.run(critic, _critic_input(context, numbered, beta), hooks=hooks)
+        try:
+            result = await asyncio.wait_for(Runner.run(critic, _critic_input(context, numbered, beta), hooks=hooks),
+                                            left())
+        except TimeoutError:
+            trace.add({"kind": "result", "agent": "Critic", "text": f"no verdict on draft {n} in time"})
+            best_issues = ["The critic didn't finish its review in time. These moves passed the rule checks."]
+            break
         verdict = result.final_output_as(CriticVerdict)
         trace.add({"kind": "verdict", "by": "critic", "draft": n, "approved": verdict.approved,
                    "issues": verdict.issues, "advice": verdict.advice})
         if verdict.approved:
             return {"beta": beta.model_dump(), "approved": True, "drafts": n, "warnings": []}
-        critique = "\n".join([f"- {i}" for i in verdict.issues] + ([f"Advice: {verdict.advice}"] if verdict.advice else []))
+        best_issues = verdict.issues + ([f"Advice: {verdict.advice}"] if verdict.advice else [])
+        critique = "\n".join(f"- {i}" for i in best_issues)
 
     assert draft is not None
-    leftover = check_beta(draft, holds) or critique.splitlines()
+    # Prefer a draft that passed the rules, even if the critic wasn't happy with it, over one that broke them.
+    chosen = best or draft
+    issues = check_beta(chosen, holds) or best_issues
     return {
-        "beta": sanitize(draft, holds).model_dump(),
+        "beta": sanitize(chosen, holds).model_dump(),
         "approved": False,
-        "drafts": MAX_DRAFTS,
-        "warnings": ["The critic still had concerns about this beta:", *[p.lstrip("- ") for p in leftover]],
+        "drafts": drafts,
+        "warnings": ["The critic still had concerns about this beta:", *issues],
     }

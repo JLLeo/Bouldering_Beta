@@ -48,6 +48,10 @@ def stream(job: Callable[[Trace], Awaitable[dict]]) -> StreamingResponse:
             queue.put_nowait({"type": "result", **result, "trace": trace.summary()})
         except UserError as e:
             queue.put_nowait({"type": "error", "message": str(e), "trace": trace.summary()})
+        except TimeoutError:
+            log.warning("agent run hit its deadline")
+            queue.put_nowait({"type": "error", "message": "The model was unusually slow this time, so we stopped. "
+                              "Please try again.", "trace": trace.summary()})
         except Exception:
             log.exception("agent run failed")
             queue.put_nowait({"type": "error", "message": "Something went wrong on our side. Please try again.",

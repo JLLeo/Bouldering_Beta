@@ -80,13 +80,15 @@ flowchart LR
 | Critic | Same photo, hold list, the draft | `CriticVerdict`: approve, or issues by step | [indoor.py](indoor.py) |
 | Guide | The climber's request | Calls `find_climb` and `research`, then returns a `RouteCard` | [outdoor.py](outdoor.py) |
 | Researcher | One question from the Guide | Notes with `[S#]` source tags | [outdoor.py](outdoor.py) |
+| Writer | Only if the Guide runs out of time: the OpenBeta lookup and research notes so far | `RouteCard` | [outdoor.py](outdoor.py) |
 | Web Search | One query | Grounded answer; its pages become numbered sources | [search.py](search.py) |
 
 A few design points:
 
 - **Numbered holds on the photo.** Code draws the holds on the photo, circled and numbered ([holds.py](holds.py) `render_numbered`), before the Setter and Critic see it. The models then refer to holds by number instead of matching coordinates in their heads. Hold numbers are given once, bottom to top, and never change.
 - **The server keeps no state.** Every request carries what it needs, such as the photo, the approved holds and the previous beta, so any Cloud Run instance can serve it. Each request streams progress as NDJSON ([app.py](app.py)).
-- **Budgets in code.** The Guide gets one round of research (4 calls). The Researchers share 6 web searches per card. Each search stops after 30 seconds and retries once. Without these caps, one card for The Nose took 5 minutes, ran 101 searches and cost $2.
+- **Budgets in code.** The Guide gets one round of research (4 calls), and a failed call counts too. The Researchers share 6 web searches per card. Each search stops after 30 seconds and retries once. Without these caps, one card for The Nose took 5 minutes, ran 101 searches and cost $2.
+- **Deadlines in code.** Gemini calls sometimes stall, so every request has a deadline. If the beta loop runs short of time, it returns the best draft so far and says what the critic still flagged. If the Guide's run passes 140 seconds, a Writer agent builds the card from the research gathered so far. Tests with scripted fake models check both paths ([tests/test_deadlines.py](tests/test_deadlines.py)).
 - **Sources can't be invented.** Every web page a search grounds on gets an id in a per-request registry ([search.py](search.py)). After the Guide answers, `keep_known_sources` ([outdoor.py](outdoor.py)) drops any id the registry never handed out, and the page shows facts without a source as unverified.
 
 ## Concepts used
@@ -129,7 +131,7 @@ Optional environment variables:
 ## Tests and eval
 
 ```bash
-uv run pytest            # 25 offline tests: hold numbering, rule checks, OpenBeta matching, sources, API
+uv run pytest            # 29 offline tests: hold numbering, rule checks, OpenBeta matching, sources, API, deadlines
 uv run ruff check .
 ```
 

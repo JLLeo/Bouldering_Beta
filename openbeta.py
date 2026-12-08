@@ -15,7 +15,7 @@ import httpx
 
 API = "https://api.openbeta.io/"
 CLIMB_PAGE = "https://openbeta.io/climbs/{uuid}"
-TIMEOUT = 20
+TIMEOUT = 10  # per attempt; outdoor.py gives the whole lookup 25 s
 MIN_SCORE = 0.62  # below this, a name is not the climb the user meant
 MAX_CANDIDATES = 5
 
@@ -164,8 +164,15 @@ def rank(candidates: list[Candidate], climb_name: str, area_hint: str) -> list[C
 
 
 async def _post(client: httpx.AsyncClient, query: str, variables: dict) -> dict:
-    r = await client.post(API, json={"query": query, "variables": variables}, timeout=TIMEOUT)
-    r.raise_for_status()
+    try:
+        r = await client.post(API, json={"query": query, "variables": variables}, timeout=TIMEOUT)
+        r.raise_for_status()
+    except (httpx.TransportError, httpx.HTTPStatusError) as e:
+        # The API now and then answers 502 or times out; a second try usually works.
+        if isinstance(e, httpx.HTTPStatusError) and e.response.status_code < 500:
+            raise
+        r = await client.post(API, json={"query": query, "variables": variables}, timeout=TIMEOUT)
+        r.raise_for_status()
     body = r.json()
     if body.get("errors"):
         raise RuntimeError(body["errors"][0].get("message", "OpenBeta error"))

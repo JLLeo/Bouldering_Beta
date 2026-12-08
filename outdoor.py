@@ -8,14 +8,19 @@ The Guide agent runs the job. It calls two tools:
 Then the Guide writes a RouteCard (structured output). Every field lists the sources behind it, and code
 drops any source id that no tool handed out, so the page shows uncited facts as unverified.
 
+A card has to arrive within a few minutes whatever the model does. If the Guide's run takes longer than
+GUIDE_DEADLINE or fails, a Writer turns the research notes gathered so far into the card.
+
 All requests are stateless: a follow-up question arrives with the card and its sources.
 """
 
+import asyncio
 import json
 import re
 from dataclasses import dataclass, field
 
-from agents import Agent, RunContextWrapper, Runner, function_tool
+from agents import Agent, RunConfig, RunContextWrapper, Runner, function_tool
+from agents.exceptions import AgentsException
 from openai.types.shared import Reasoning
 
 import config
@@ -31,6 +36,24 @@ RESEARCHER_TURNS = 4
 MAX_RESEARCH_CALLS = 4  # one parallel round of research per card
 MAX_SEARCH_CALLS = 6  # web_search calls per card, across all Researchers
 MAX_FOLLOW_UP_RESEARCH = 2
+# Wall-clock limits in seconds. A normal card for The Nose takes 60-100 s. Once a Researcher failed, the
+# failure didn't count against the budget, and the Guide retried until it ran out of turns after 160 s.
+LOOKUP_TIMEOUT = 25  # OpenBeta sometimes answers 502 or hangs
+GUIDE_DEADLINE = 140  # lookup, research and the card
+WRITER_DEADLINE = 90  # the fallback card from the notes so far
+FOLLOW_UP_DEADLINE = 90
+# A model that calls a tool after its budget is spent gets "Tool not found" back instead of ending the run.
+RUN_CONFIG = RunConfig(tool_not_found_behavior="return_error_to_model")
+
+CARD_RULES = """Citations: every Cited field and pitch lists the ids of the sources that support it ([S4] -> 4). Use only
+ids that appeared in find_climb or research results. If no source supports something, leave its sources
+empty rather than guessing an id; the page will mark it unverified. Do not write [S#] tags inside text.
+
+Accuracy: this card may decide whether someone gets hurt. Never invent pitches, distances or gear. If the
+research found no pitch-by-pitch detail, return only the pitches it supports (or none) and say so in the
+overview. If OpenBeta and the web disagree on grade, length or first ascent, add a conflict and explain
+which to trust (OpenBeta often lists big walls only by a simplified free grade).
+Write every text field in the language the climber wrote in."""
 
 GUIDE_PROMPT = """You are a climbing guide. A climber names an outdoor climb (a boulder, a sport or trad route,
 a multi-pitch or a big wall) and you prepare a route card they can use to plan the day.
@@ -42,19 +65,17 @@ a multi-pitch or a big wall) and you prepare a route card they can use to plan t
    - The climb: for multi-pitch routes, every pitch in order (grade, length, key features); for boulders
      and single pitches, the line, the key moves and the landing.
    - Gear, descent, hazards and the best season.
-   Ask a follow-up research question only if something important is still missing.
-   That is your one round of research: after it, the research tool goes away.
+   That is your one round of research: after it, the research tool goes away. Don't retry a research
+   call that failed.
 3. Return the route card from what you have.
 
-Citations: every Cited field and pitch lists the ids of the sources that support it ([S4] -> 4). Use only
-ids that appeared in find_climb or research results. If no source supports something, leave its sources
-empty rather than guessing an id; the page will mark it unverified. Do not write [S#] tags inside text.
+""" + CARD_RULES
 
-Accuracy: this card may decide whether someone gets hurt. Never invent pitches, distances or gear. If the
-research found no pitch-by-pitch detail, return only the pitches it supports (or none) and say so in the
-overview. If OpenBeta and the web disagree on grade, length or first ascent, add a conflict and explain
-which to trust (OpenBeta often lists big walls only by a simplified free grade).
-Write every text field in the language the climber wrote in."""
+WRITER_PROMPT = """You are a climbing guide. A climber named an outdoor climb, and you have the OpenBeta lookup and
+the web research gathered so far. Turn them into a route card the climber can use to plan the day. You
+have no tools: write the card from these notes only.
+
+""" + CARD_RULES
 
 RESEARCHER_PROMPT = """You research one question about an outdoor climb on the web. Call web_search once with a
 focused query; call it a second time only if the first answer missed the heart of the question. Searches
@@ -79,12 +100,19 @@ class OutdoorRun:
     forced: openbeta.Candidate | None = None
     matched: openbeta.Candidate | None = None
     alternatives: list[openbeta.Candidate] = field(default_factory=list)
+    looked_up: bool = False
+    lookup: str = ""  # what find_climb told the Guide
+    notes: list[str] = field(default_factory=list)  # every research question and answer, for the Writer
     research_calls: int = 0
     search_calls: int = 0
     max_research: int = MAX_RESEARCH_CALLS
 
 
-@function_tool
+def lookup_left(ctx: RunContextWrapper[OutdoorRun], agent) -> bool:
+    return not ctx.context.looked_up
+
+
+@function_tool(is_enabled=lookup_left)
 async def find_climb(ctx: RunContextWrapper[OutdoorRun], climb_name: str, area_hint: str) -> str:
     """Look the climb up in OpenBeta, an open climbing database. Call it once, before researching.
 
@@ -93,16 +121,23 @@ async def find_climb(ctx: RunContextWrapper[OutdoorRun], climb_name: str, area_h
         area_hint: The crag, area or region the climber gave, e.g. "El Capitan, Yosemite". Empty if none.
     """
     run = ctx.context
+    run.looked_up = True
+    run.lookup = await _lookup(run, climb_name, area_hint)
+    return run.lookup
+
+
+async def _lookup(run: OutdoorRun, climb_name: str, area_hint: str) -> str:
     if run.forced:  # the climber picked this OpenBeta entry from the alternatives
         candidates = [run.forced]
     else:
         try:
-            candidates = await openbeta.find_climb(climb_name, area_hint)
+            candidates = await asyncio.wait_for(openbeta.find_climb(climb_name, area_hint), LOOKUP_TIMEOUT)
         except Exception as e:  # noqa: BLE001 - OpenBeta being down shouldn't stop the card
-            run.trace.add({"kind": "result", "agent": "OpenBeta", "text": f"lookup failed: {e}"})
+            run.trace.add({"kind": "result", "agent": "OpenBeta", "text": f"lookup failed: {e or 'timed out'}"})
             return "OpenBeta is unavailable. Research the climb on the web instead."
     if not candidates:
-        run.trace.add({"kind": "result", "agent": "OpenBeta", "text": f"no match for {climb_name!r}"})
+        hint = f" in {area_hint!r}" if area_hint else ""
+        run.trace.add({"kind": "result", "agent": "OpenBeta", "text": f"no match for {climb_name!r}{hint}"})
         return (f"OpenBeta has no climb named like {climb_name!r}. Research it on the web, and say in the "
                 "overview that it is not in OpenBeta.")
     run.matched, run.alternatives = candidates[0], candidates[1:]
@@ -146,8 +181,18 @@ def research_left(ctx: RunContextWrapper[OutdoorRun], agent) -> bool:
 
 async def researcher_answer(result) -> str:
     """Count each finished research call, so the tool disappears once the budget is spent."""
-    result.context_wrapper.context.research_calls += 1
-    return str(result.final_output)
+    run: OutdoorRun = result.context_wrapper.context
+    run.research_calls += 1
+    answer = str(result.final_output)
+    run.notes.append(f"Question: {result.input}\n{answer}")
+    return answer
+
+
+def research_failed(ctx: RunContextWrapper[OutdoorRun], error: Exception) -> str:
+    """A failed call counts too. Otherwise the Guide retries a failing question until it runs out of turns."""
+    ctx.context.research_calls += 1
+    ctx.context.trace.add({"kind": "result", "agent": "Researcher", "text": f"research failed: {type(error).__name__}"})
+    return "This research call failed. Don't retry it: go on with what you have."
 
 
 # Compiling notes and cards needs little deliberation; low thinking roughly halves their latency.
@@ -155,7 +200,8 @@ FAST = Reasoning(effort="low")
 
 
 def researcher_tool(hooks: TraceHooks):
-    researcher = RESEARCHER.clone(model=config.model(), model_settings=config.settings(timeout=30, reasoning=FAST))
+    # A Researcher call normally takes 2-9 s; past 20 s it has stalled, and the retry is faster than waiting.
+    researcher = RESEARCHER.clone(model=config.model(), model_settings=config.settings(timeout=20, reasoning=FAST))
     return researcher.as_tool(
         tool_name="research",
         tool_description="Ask the Researcher one specific question about the climb. It searches the web and "
@@ -164,6 +210,7 @@ def researcher_tool(hooks: TraceHooks):
         hooks=hooks,
         is_enabled=research_left,
         custom_output_extractor=researcher_answer,
+        failure_error_function=research_failed,
     )
 
 
@@ -172,8 +219,18 @@ def guide(hooks: TraceHooks) -> Agent[OutdoorRun]:
         name="Guide",
         instructions=GUIDE_PROMPT,
         model=config.model(),
-        model_settings=config.settings(reasoning=FAST),
+        model_settings=config.settings(timeout=45, reasoning=FAST),  # a 31-pitch card takes about 10 s
         tools=[find_climb, researcher_tool(hooks)],
+        output_type=RouteCard,
+    )
+
+
+def writer() -> Agent[OutdoorRun]:
+    return Agent[OutdoorRun](
+        name="Writer",
+        instructions=WRITER_PROMPT,
+        model=config.model(),
+        model_settings=config.settings(timeout=60, reasoning=FAST),
         output_type=RouteCard,
     )
 
@@ -216,14 +273,37 @@ async def route_card(query: str, trace: Trace, uuid: str | None = None) -> dict:
     hooks = TraceHooks(trace)
     trace.stage("Looking the climb up and researching it…")
     request = query if not run.forced else f"{query}\n\n(The climber chose this OpenBeta entry: {run.forced.name}, {run.forced.where}.)"
-    result = await Runner.run(guide(hooks), request, context=run, hooks=hooks, max_turns=GUIDE_TURNS)
-    card: RouteCard = result.final_output
+    warnings = []
+    try:
+        result = await asyncio.wait_for(
+            Runner.run(guide(hooks), request, context=run, hooks=hooks, max_turns=GUIDE_TURNS, run_config=RUN_CONFIG),
+            GUIDE_DEADLINE,
+        )
+        card = result.final_output_as(RouteCard)
+    except (TimeoutError, AgentsException) as e:
+        if not run.notes and not run.matched:
+            raise
+        why = "ran out of time" if isinstance(e, TimeoutError) else "stopped early"
+        trace.add({"kind": "result", "agent": "Guide", "text": f"{why}; writing the card from the research so far"})
+        card = await write_card(request, run, hooks)
+        warnings.append("Research was cut short to keep the wait under a few minutes, so some sections may be "
+                        "thin. Ask a follow-up question to fill a gap.")
     return {
         "card": keep_known_sources(card.model_dump(), run.registry.ids()),
         "matched": run.matched.to_dict() if run.matched else None,
         "alternatives": [c.to_dict() for c in run.alternatives],
         "sources": run.registry.list(),
+        "warnings": warnings,
     }
+
+
+async def write_card(request: str, run: OutdoorRun, hooks: TraceHooks) -> RouteCard:
+    run.trace.stage("Writing the card from the research so far…")
+    notes = "\n\n".join(run.notes) or "No web research came back."
+    prompt = (f"The climber asked: {request}\n\nOpenBeta lookup:\n{run.lookup or 'none'}\n\n"
+              f"Research notes:\n{notes}")
+    result = await asyncio.wait_for(Runner.run(writer(), prompt, context=run, hooks=hooks), WRITER_DEADLINE)
+    return result.final_output_as(RouteCard)
 
 
 async def follow_up(question: str, card: dict, sources: list[dict], history: list[dict], trace: Trace) -> dict:
@@ -234,8 +314,12 @@ async def follow_up(question: str, card: dict, sources: list[dict], history: lis
     past = "\n".join(f"{m['role']}: {m['text']}" for m in history[-6:])
     prompt = (f"Route card:\n{json.dumps(card, ensure_ascii=False)}\n\nSources:\n{listing}\n\n"
               + (f"Conversation so far:\n{past}\n\n" if past else "") + f"Question: {question}")
-    result = await Runner.run(follow_up_agent(hooks), prompt, context=run, hooks=hooks, max_turns=GUIDE_TURNS)
-    answer: FollowUp = result.final_output
+    result = await asyncio.wait_for(
+        Runner.run(follow_up_agent(hooks), prompt, context=run, hooks=hooks, max_turns=GUIDE_TURNS,
+                   run_config=RUN_CONFIG),
+        FOLLOW_UP_DEADLINE,
+    )
+    answer = result.final_output_as(FollowUp)
     known = run.registry.ids()
     return {
         "answer": keep_known_sources(answer.answer, known),

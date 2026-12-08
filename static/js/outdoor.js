@@ -70,9 +70,11 @@ function renderCard() {
     c.pitch_count ? `<div class="fact"><div class="k">Pitches</div><div class="v">${c.pitch_count}</div></div>` : "",
   ].join("");
 
-  $("#r-conflicts").innerHTML = c.conflicts.length
-    ? `<div class="callouts">${c.conflicts.map((x) => `<div class="callout warn conflict"><b>Sources disagree on ${esc(x.field)}.</b> OpenBeta: ${esc(x.openbeta)} · Web: ${esc(x.web)}. ${esc(x.note)}</div>`).join("")}</div>`
-    : "";
+  const notices = [
+    ...(state.data.warnings || []).map((w) => `<div class="callout warn">${esc(w)}</div>`),
+    ...c.conflicts.map((x) => `<div class="callout warn conflict"><b>Sources disagree on ${esc(x.field)}.</b> OpenBeta: ${esc(x.openbeta)} · Web: ${esc(x.web)}. ${esc(x.note)}</div>`),
+  ];
+  $("#r-conflicts").innerHTML = notices.length ? `<div class="callouts">${notices.join("")}</div>` : "";
   $("#r-overview").innerHTML = cited(c.overview)
     + (c.first_ascent?.text ? cited({ ...c.first_ascent, text: `First ascent: ${c.first_ascent.text.replace(/^FA:\s*/i, "")}` }) : "")
     + (c.season?.text ? cited({ ...c.season, text: `Best season: ${c.season.text}` }) : "");
