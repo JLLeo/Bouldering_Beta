@@ -2,7 +2,8 @@
 
 Every agent endpoint streams NDJSON: one {"type": "trace"} line per step as it happens (the page shows
 them as progress and in the "How this was made" panel), then a final {"type": "result"} or
-{"type": "error"} line. The server keeps no sessions: the page sends back whatever a step needs.
+{"type": "error"} line. {"type": "ping"} lines keep a quiet stream alive. The server keeps no sessions:
+the page sends back whatever a step needs.
 """
 
 import asyncio
@@ -27,6 +28,10 @@ from tracing import Trace
 HERE = Path(__file__).parent
 STATIC = HERE / "static"
 MAX_UPLOAD = 15 * 1024 * 1024
+# A model call can leave the stream silent for 30 s or more. Proxies on the way may close a connection
+# that carries no data for a while, so a silent stream sends a keep-alive line the page ignores.
+HEARTBEAT = 10
+PING = json.dumps({"type": "ping"}) + "\n"
 COLORS = {"yellow", "green", "blue", "red", "pink", "purple", "orange", "black", "white", "grey", "teal", "brown"}
 
 log = logging.getLogger("bouldering-beta")
@@ -62,7 +67,14 @@ def stream(job: Callable[[Trace], Awaitable[dict]]) -> StreamingResponse:
     async def lines():
         task = asyncio.create_task(run())
         try:
-            while (item := await queue.get()) is not None:
+            while True:
+                try:
+                    item = await asyncio.wait_for(queue.get(), HEARTBEAT)
+                except TimeoutError:
+                    yield PING
+                    continue
+                if item is None:
+                    break
                 yield json.dumps(item, ensure_ascii=False) + "\n"
         finally:
             if not task.done():  # the page went away: stop spending tokens

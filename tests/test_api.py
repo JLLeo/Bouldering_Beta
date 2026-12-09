@@ -1,5 +1,6 @@
 """The web layer, with the agents replaced by stubs: no model calls."""
 
+import asyncio
 import io
 import json
 
@@ -68,6 +69,19 @@ def test_holds_rejects_unknown_color(color, status):
 def test_holds_rejects_non_image():
     r = client.post("/api/indoor/holds", files={"image": ("w.txt", b"hello", "text/plain")}, data={"color": "yellow"})
     assert r.status_code == 400
+
+
+def test_quiet_streams_send_keepalive_pings(monkeypatch):
+    monkeypatch.setattr(app_module, "HEARTBEAT", 0.05)
+
+    async def slow_route_card(query, trace, uuid=None):
+        await asyncio.sleep(0.3)  # a long model call: nothing to report meanwhile
+        return {"card": {}, "matched": None, "alternatives": [], "sources": [], "warnings": []}
+
+    monkeypatch.setattr(app_module.outdoor, "route_card", slow_route_card)
+    msgs = lines(client.post("/api/outdoor/route", json={"query": "The Nose"}))
+    assert any(m["type"] == "ping" for m in msgs)
+    assert msgs[-1]["type"] == "result"
 
 
 def test_errors_stream_as_error_lines(monkeypatch):
