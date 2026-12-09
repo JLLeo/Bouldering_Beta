@@ -1,4 +1,4 @@
 {
-  "deploy_url": "https://REPLACE-WITH-CLOUD-RUN-URL",
+  "deploy_url": "https://bouldering-beta-git-223203913181.us-east1.run.app",
   "authors": ["jl7239"]
 }

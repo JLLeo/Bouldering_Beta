@@ -9,7 +9,7 @@ Bouldering Beta is a climbing coach for people who train in the gym and are star
 
 It runs on `gemini-3.5-flash` through Vertex AI, with the OpenAI Agents SDK and LiteLLM.
 
-**Live app:** https://REPLACE-WITH-CLOUD-RUN-URL (Columbia accounts only)
+**Live app:** https://bouldering-beta-git-223203913181.us-east1.run.app (Columbia accounts only)
 
 Author: Jinbo Li (`jl7239`).
 
