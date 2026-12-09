@@ -106,6 +106,7 @@ class OutdoorRun:
     research_calls: int = 0
     search_calls: int = 0
     max_research: int = MAX_RESEARCH_CALLS
+    query: str = ""  # the climber's own words, a fallback hint for the lookup
 
 
 def lookup_left(ctx: RunContextWrapper[OutdoorRun], agent) -> bool:
@@ -126,12 +127,21 @@ async def find_climb(ctx: RunContextWrapper[OutdoorRun], climb_name: str, area_h
     return run.lookup
 
 
+async def _find(climb_name: str, area_hint: str, query: str) -> list[openbeta.Candidate]:
+    """OpenBeta search only reaches a few levels below the area it starts from. When the Guide's hint is too
+    broad ("Yosemite") or empty, the climber's own words ("The Nose on El Capitan") often name the crag."""
+    candidates = await openbeta.find_climb(climb_name, area_hint)
+    if not candidates and query and query != area_hint:
+        candidates = await openbeta.find_climb(climb_name, query)
+    return candidates
+
+
 async def _lookup(run: OutdoorRun, climb_name: str, area_hint: str) -> str:
     if run.forced:  # the climber picked this OpenBeta entry from the alternatives
         candidates = [run.forced]
     else:
         try:
-            candidates = await asyncio.wait_for(openbeta.find_climb(climb_name, area_hint), LOOKUP_TIMEOUT)
+            candidates = await asyncio.wait_for(_find(climb_name, area_hint, run.query), LOOKUP_TIMEOUT)
         except Exception as e:  # noqa: BLE001 - OpenBeta being down shouldn't stop the card
             run.trace.add({"kind": "result", "agent": "OpenBeta", "text": f"lookup failed: {e or 'timed out'}"})
             return "OpenBeta is unavailable. Research the climb on the web instead."
@@ -267,7 +277,7 @@ def keep_known_sources(value, known: set[int]):
 
 
 async def route_card(query: str, trace: Trace, uuid: str | None = None) -> dict:
-    run = OutdoorRun(trace=trace, registry=SourceRegistry())
+    run = OutdoorRun(trace=trace, registry=SourceRegistry(), query=query)
     if uuid:
         run.forced = await openbeta.get_climb(uuid)
     hooks = TraceHooks(trace)

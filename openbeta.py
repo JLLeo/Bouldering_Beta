@@ -181,7 +181,7 @@ async def _post(client: httpx.AsyncClient, query: str, variables: dict) -> dict:
 
 def area_queries(climb_name: str, area_hint: str) -> list[str]:
     """Area names to try, most specific first: 'El Capitan, Yosemite' -> ['El Capitan', 'Yosemite']."""
-    parts = [p.strip() for p in re.split(r"[,/;]| in | at ", area_hint) if len(p.strip()) > 2]
+    parts = [p.strip() for p in re.split(r"[,/;]| in | at | on ", area_hint) if len(p.strip()) > 2]
     parts.append(climb_name)  # some boulders and crags share their name with their area
     seen: list[str] = []
     for p in parts:

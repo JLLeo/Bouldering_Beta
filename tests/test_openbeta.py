@@ -56,3 +56,5 @@ def test_rank_puts_the_named_climb_first_and_drops_unrelated():
 def test_area_queries_split_hints():
     assert area_queries("The Nose", "El Capitan, Yosemite") == ["El Capitan", "Yosemite", "The Nose"]
     assert area_queries("Midnight Lightning", "") == ["Midnight Lightning"]
+    # The climber's own words work as a hint too: "The Nose on El Capitan" names the area.
+    assert area_queries("The Nose", "The Nose on El Capitan") == ["The Nose", "El Capitan"]
