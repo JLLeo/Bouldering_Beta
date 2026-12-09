@@ -88,7 +88,7 @@ FOLLOW_UP_PROMPT = """You are a climbing guide answering a follow-up question ab
 Answer from the card when it covers the question. If it doesn't, call research with a specific question
 that names the climb. Cite sources inline, one tag per source like [S3][S5], using only ids from the card's
 source list or research results, and list the ids you used in sources. Never guess safety-critical facts. Answer in the language
-of the question. Keep it short."""
+of the question. Keep it short, in plain text: no Markdown."""
 
 
 @dataclass

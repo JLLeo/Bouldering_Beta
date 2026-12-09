@@ -31,9 +31,11 @@ function cited(c, tag = "p") {
   return `<${tag} class="cited ${ok ? "" : "unverified-text"}">${esc(c.text)}${ok ? chips(c.sources) : '<span class="unverified-tag">unverified</span>'}</${tag}>`;
 }
 
-/** Inline [S3] (or [S3, S5]) tags in an answer -> clickable chips. */
+/** Inline [S3] (or [S3, S5]) tags in an answer -> clickable chips; **bold** -> bold, in case the model uses it. */
 function linkTags(text) {
-  return esc(text).replace(/\[(S\d+(?:\s*,\s*S?\d+)*)\]/g, (_, ids) => chips(ids.match(/\d+/g).map(Number)));
+  return esc(text)
+    .replace(/\[(S\d+(?:\s*,\s*S?\d+)*)\]/g, (_, ids) => chips(ids.match(/\d+/g).map(Number)))
+    .replace(/\*\*(.+?)\*\*/g, "<b>$1</b>");
 }
 
 // ---------- rendering ----------

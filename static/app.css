@@ -359,7 +359,8 @@ ul.plain { margin: 0; padding-left: 18px; display: grid; gap: 7px; }
 .conflict { margin-bottom: 0; }
 .conflict b { color: var(--warn); }
 .safety { font-size: 12.5px; color: var(--muted); padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg-2); }
-.map { height: 280px; border-radius: 10px; overflow: hidden; background: var(--bg-2); }
+/* isolation keeps Leaflet's high z-index panes inside the map, under the sticky top bar */
+.map { height: 280px; border-radius: 10px; overflow: hidden; background: var(--bg-2); isolation: isolate; }
 .map-sec { padding: 10px; }
 .map-foot { padding: 8px 4px 0; display: flex; justify-content: space-between; gap: 8px; }
 .leaflet-container { font: 12px var(--font); }
