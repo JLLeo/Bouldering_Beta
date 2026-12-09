@@ -183,7 +183,8 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); box-sha
 .flow li.current span { background: var(--accent); color: var(--accent-ink); }
 
 .indoor-grid { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 22px; align-items: start; }
-.side-col { position: sticky; top: 82px; display: flex; flex-direction: column; gap: 14px; }
+/* overflow-anchor: opening the hold editor must not make Chrome scroll the page to keep this column in place */
+.side-col { position: sticky; top: 82px; display: flex; flex-direction: column; gap: 14px; overflow-anchor: none; }
 
 .dropzone {
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; text-align: center;
